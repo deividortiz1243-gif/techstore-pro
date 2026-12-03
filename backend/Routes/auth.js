@@ -1,9 +1,10 @@
 // 1. Importar dependencias
-const express  = require('express');
-const bcrypt   = require('bcryptjs');
-const jwt      = require('jsonwebtoken');
-const Usuario  = require('../models/Usuario');
-const router   = express.Router();
+const express        = require('express');
+const bcrypt         = require('bcryptjs');
+const jwt            = require('jsonwebtoken');
+const Usuario        = require('../models/Usuario');
+const verificarToken = require('../middleware/auth');
+const router         = express.Router();
 
 // Dominios de correo que aceptamos al registrarse
 const dominiosPermitidos = [
@@ -41,7 +42,14 @@ router.post('/registro', async (req, res) => {
     const hash = await bcrypt.hash(password, 10);
 
     // Guardar el usuario con la contraseña encriptada
-    const usuario = await Usuario.create({ nombre, email, password: hash, departamento, municipio, rol: 'cliente' });
+    const usuario = await Usuario.create({
+      nombre,
+      email,
+      password: hash,
+      departamento,
+      municipio,
+      rol: 'cliente'
+    });
 
     res.status(201).json({ mensaje: 'Usuario creado correctamente', id: usuario._id });
   } catch (err) {
@@ -54,13 +62,22 @@ router.post('/login', async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    // Buscar usuario por email
+    // Validar que lleguen ambos campos antes de consultar
+    if (!email || !password) {
+      return res.status(400).json({ error: 'Debes enviar email y contraseña' });
+    }
+
+    // Buscar usuario por email y asegurar que tenga contraseña registrada
     const usuario = await Usuario.findOne({ email });
-    if (!usuario) return res.status(401).json({ error: 'Email o contraseña incorrectos' });
+    if (!usuario || !usuario.password) {
+      return res.status(401).json({ error: 'Email o contraseña incorrectos' });
+    }
 
     // Comparar la contraseña con el hash guardado en Atlas
     const valida = await bcrypt.compare(password, usuario.password);
-    if (!valida) return res.status(401).json({ error: 'Email o contraseña incorrectos' });
+    if (!valida) {
+      return res.status(401).json({ error: 'Email o contraseña incorrectos' });
+    }
 
     // Crear el token JWT — dura 24 horas
     const token = jwt.sign(
@@ -76,8 +93,6 @@ router.post('/login', async (req, res) => {
 });
 
 // 4. GET /api/auth/perfil — devuelve los datos del usuario logueado (requiere token)
-const verificarToken = require('../middleware/auth');
-
 router.get('/perfil', verificarToken, async (req, res) => {
   try {
     // req.usuario.id viene del token — lo usa verificarToken
